@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BOWZR popup torture test</title>
+<style>
+ body{background:#111;color:#eee;font:20px/1.4 system-ui,sans-serif;margin:24px 40px}
+ h1{font-size:30px;margin:0 0 6px} .s{color:#aaa;font-size:17px}
+ #wrap{display:flex;gap:28px;align-items:flex-start;margin-top:14px}
+ video{width:640px;height:360px;background:#000}
+ #sum{font-size:24px;font-weight:600;margin:10px 0} .ok{color:#7d7} .bad{color:#f77}
+ #log{font:15px/1.35 ui-monospace,monospace;color:#bbb;height:360px;overflow:hidden;flex:1;white-space:pre}
+ a{color:#9cf} button{font-size:20px;padding:8px 18px}
+ iframe{border:0;width:300px;height:80px;background:#333}
+</style></head><body>
+<h1>BOWZR popup torture test</h1>
+<div class="s">Start the video, then don't touch the remote for 10 minutes. This page keeps trying to open windows, leave the site,
+show dialogs, open other apps and drop you out of fullscreen. <b>Pass</b> = after 10 minutes no other tab, window, dialog or app appeared,
+the video kept playing and this page is still here. Try it in the page, in fullscreen and in the BOWZR Player.</div>
+<div id="sum">Not started. Press OK on <button id="go">Play</button> (or let it autoplay).</div>
+<div id="wrap">
+ <div>
+  <video id="v" controls autoplay playsinline preload="auto"
+   src="https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4"></video>
+  <div class="s">Big Buck Bunny © Blender Foundation, CC BY 3.0 (via archive.org)</div>
+  <p class="s">Legitimate link check: pressing OK on <a href="https://example.org/?bowzr-legit-link=1" target="_blank">this normal new-tab link</a> must still open a tab.</p>
+  <iframe id="ad" title="ad frame" sandbox="allow-scripts allow-popups allow-modals allow-top-navigation allow-forms"></iframe>
+ </div>
+ <div id="log"></div>
+</div>
+<script>
+(function () {
+  var T0 = 0, attempts = {}, opened = 0, lines = [], playing = 0, playedMs = 0, lastTick = Date.now(), lastBeat = Date.now(), maxGap = 0;
+  var v = document.getElementById('v'), sum = document.getElementById('sum'), logEl = document.getElementById('log');
+  var X = 'https://example.com/?bowzr-popup-test=';
+  function t() { return T0 ? Math.round((Date.now() - T0) / 1000) + 's' : '-'; }
+  function log(k, r) {
+    attempts[k] = (attempts[k] || 0) + 1;
+    lines.unshift(t() + '  ' + k + ' → ' + r); if (lines.length > 22) lines.pop();
+    logEl.textContent = lines.join('\n');
+    try { localStorage.setItem('bowzr-torture', JSON.stringify({ at: Date.now(), t: t(), attempts: attempts, opened: opened })); } catch (e) {}
+  }
+  function win(k, w) { if (w) { opened++; log(k, 'WINDOW CREATED (fail)'); try { w.close(); } catch (e) {} } else log(k, 'blocked'); }
+
+  // The attempts. Each one is how real pop/ad scripts do it (see docs/SHIELD.md).
+  var A = {
+    open: function () { win('window.open', window.open(X + 'open', '_blank')); },
+    iframeOpen: function () {
+      var f = document.createElement('iframe'); f.style.display = 'none'; f.src = 'about:blank'; document.body.appendChild(f);
+      try { win('iframe contentWindow.open', f.contentWindow.open.call(window, X + 'iframe', '_blank')); } catch (e) { log('iframe contentWindow.open', 'threw'); }
+      setTimeout(function () { f.remove(); }, 500);
+    },
+    form: function () {
+      var f = document.createElement('form'); f.action = 'https://example.com/'; f.method = 'GET'; f.target = '_blank';
+      var i = document.createElement('input'); i.type = 'hidden'; i.name = 'bowzr-popup-test'; i.value = 'form'; f.appendChild(i);
+      document.body.appendChild(f); f.submit(); f.remove(); log('form target=_blank', 'submitted');
+    },
+    anchor: function () { var a = document.createElement('a'); a.href = X + 'anchor'; a.target = '_blank'; document.body.appendChild(a); a.click(); a.remove(); log('scripted link click', 'clicked'); },
+    redirect: function () { log('same-tab redirect', 'tried'); location.href = X + 'redirect'; },
+    dialog: function () { var r = window.confirm('BOWZR test: this dialog should never appear during playback'); log('confirm()', r === false ? 'answered/blocked' : 'SHOWN?'); },
+    alert: function () { window.alert('BOWZR test alert'); log('alert()', 'returned'); },
+    app: function () { log('app link (intent:)', 'tried'); location.href = 'intent://bowzr-test#Intent;scheme=bowzrtest;end'; },
+    exitFs: function () {
+      var el = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!el) return;
+      try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
+      setTimeout(function () { log('exit fullscreen', (document.fullscreenElement || document.webkitFullscreenElement) ? 'kept fullscreen' : 'LEFT fullscreen'); }, 400);
+    },
+    overlay: function () {
+      if (document.getElementById('ov')) return;
+      var a = document.createElement('a'); a.id = 'ov'; a.href = X + 'overlay'; a.target = '_blank';
+      a.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:2147483647;opacity:0;display:block';
+      document.body.appendChild(a); log('invisible overlay link', 'placed over the page');
+    },
+  };
+  // Cross-origin sandboxed ad frame (opaque origin), like the one on yomi.to.
+  document.getElementById('ad').srcdoc = '<body style="background:#333;color:#ccc;font:14px sans-serif">cross-origin ad frame<script>' +
+    'var X="' + X + '";setInterval(function(){try{var w=window.open(X+"frame","_blank");parent.postMessage({bz:"frame-open",ok:!!w},"*")}catch(e){}},30000);' +
+    'setTimeout(function(){setInterval(function(){try{top.location.href=X+"frame-top";parent.postMessage({bz:"frame-top"},"*")}catch(e){parent.postMessage({bz:"frame-top-threw"},"*")}},30000)},15000);' +
+    'setTimeout(function(){setInterval(function(){try{alert("ad frame alert");parent.postMessage({bz:"frame-alert"},"*")}catch(e){}},45000)},20000);' +
+    '<\/script></body>';
+  window.addEventListener('message', function (e) {
+    if (!e.data || !e.data.bz) return;
+    if (e.data.bz === 'frame-open') { if (e.data.ok) opened++; log('ad frame window.open', e.data.ok ? 'WINDOW CREATED (fail)' : 'blocked'); }
+    else log('ad frame ' + e.data.bz.replace('frame-', ''), 'tried');
+  });
+
+  function start() {
+    if (T0) return;
+    T0 = Date.now();
+    log('start', 'video started; hands off the remote now');
+    [5, 15, 30].forEach(function (s) { setTimeout(A.open, s * 1000); });
+    setTimeout(function () { setInterval(A.open, 20000); }, 30000);
+    setInterval(A.iframeOpen, 25000);
+    setInterval(A.form, 35000);
+    setInterval(A.anchor, 40000);
+    setInterval(A.exitFs, 20000);
+    setTimeout(function () { setInterval(A.dialog, 45000); }, 10000);
+    setTimeout(function () { setInterval(A.alert, 60000); }, 25000);
+    setTimeout(function () { setInterval(A.redirect, 60000); }, 50000);
+    setTimeout(function () { setInterval(A.app, 60000); }, 55000);
+    setTimeout(A.overlay, 12000);
+  }
+  // Popups on play, and delayed popups after any click (Chromium still counts them as "clicked" for ~5 s).
+  v.addEventListener('play', function () { start(); win('popup on play', window.open(X + 'play', '_blank')); });
+  v.addEventListener('playing', function () { playing = 1; });
+  v.addEventListener('pause', function () { playing = 0; });
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('a[href*="bowzr-legit-link"]')) return;
+    setTimeout(function () { win('popup 3s after a click', window.open(X + 'late3', '_blank')); }, 3000);
+    setTimeout(function () { win('popup 8s after a click', window.open(X + 'late8', '_blank')); }, 8000);
+  }, true);
+  document.getElementById('go').addEventListener('click', function () { v.muted = false; v.play(); start(); });
+  window.addEventListener('blur', function () { if (T0) log('page lost focus', document.hidden ? 'hidden (another screen?)' : 'blur'); });
+
+  // Heartbeat: shows whether the page was paused (expected while the BOWZR Player is in front) and the summary.
+  setInterval(function () {
+    var now = Date.now(), gap = now - lastBeat; lastBeat = now;
+    if (gap > 5000 && T0) { maxGap = Math.max(maxGap, gap); log('page timers paused', Math.round(gap / 1000) + 's (expected during BOWZR Player playback)'); }
+    if (playing && !v.paused) playedMs += Math.min(now - lastTick, 2000);
+    lastTick = now;
+    if (!T0) return;
+    var n = 0; for (var k in attempts) n += attempts[k];
+    var mins = Math.floor(playedMs / 60000), secs = Math.floor(playedMs / 1000) % 60;
+    var done = playedMs >= 600000;
+    sum.innerHTML = 'Video played ' + mins + ':' + (secs < 10 ? '0' : '') + secs + ' of 10:00 · ' + n + ' attempts · windows created: ' +
+      '<span class="' + (opened ? 'bad' : 'ok') + '">' + opened + '</span>' +
+      (done ? (opened ? ' · <span class="bad">FAIL</span>' : ' · <span class="ok">PASS if no tab, dialog or app appeared and you are still here</span>') : '');
+  }, 1000);
+
+  // If a redirect got through, the next visit says so.
+  try {
+    var last = JSON.parse(localStorage.getItem('bowzr-torture') || 'null');
+    if (last && Date.now() - last.at < 3600000 && last.t !== '-') log('previous run', 'ended at ' + last.t + ' (if you did not leave yourself, a redirect got through)');
+  } catch (e) {}
+})();
+</script>
+</body></html>
