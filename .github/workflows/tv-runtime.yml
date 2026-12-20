@@ -29,7 +29,7 @@ permissions:
   contents: write   # read-only use: lets the token see draft (unpublished) candidate releases
 
 concurrency:
-  group: tv-runtime
+  group: tv-runtime-${{ inputs.apk_tag }}
   cancel-in-progress: false
 
 jobs:

@@ -5,8 +5,7 @@
 # Writes everything to out/: steps.log, results.txt, shots/*.png, logcat.txt, bowzr-report-*.txt, ui-*.txt, rec-*.mp4
 set -u
 SUITE="${1:-smoke}"; MIN="${2:-10}"
-PKG=app.marquee.tv
-ACT="$PKG/.ui.MainActivity"
+PKG=app.marquee.tv   # becomes app.marquee.tv.debug for a debug build (DevTools recorder on)
 FIX="https://rageb0t.github.io/BOWZR-Releases/test/popups.html"
 YOMI_HOME="https://yomi.to/"
 YOMI_EP="${YOMI_EP:-https://yomi.to/watch/black-clover-season-2-195604/1}"
@@ -19,9 +18,12 @@ log() { echo "[$(date -u +%T)] $*" | tee -a "$OUT/steps.log"; }
 res() { echo "$*" | tee -a "$OUT/results.txt"; }
 shot() { adb exec-out screencap -p > "$OUT/shots/$1.png" 2>/dev/null || true; }
 key() { $UI key "$@"; }
-top() { adb shell dumpsys activity activities 2>/dev/null | grep -m1 -E "topResumedActivity|mResumedActivity" | sed 's/.*{//; s/}.*//' | awk '{print $3}'; }
+top() { adb shell dumpsys activity activities 2>/dev/null | grep -m1 -E "topResumedActivity|mResumedActivity" | sed 's/.*{//; s/}.*//' | awk '{print $3}' | sed "s#/\.#/app.marquee.tv.#"; }
+ours() { case "$(top)" in "$PKG/"*) return 0;; esac; return 1; }
+cdp_start() { [ "$DEBUG" = 1 ] && { python3 "$HERE/cdp.py" "$OUT/cdp-$1" "$2" > /dev/null 2>&1 & } ; true; }
 texts() { $UI texts > "$OUT/ui-$1.txt" 2>/dev/null || true; }
-open_url() { adb shell am start -W -a android.intent.action.VIEW -d "$1" -n "$ACT" >/dev/null; }
+OPENED=0   # every VIEW intent opens one tab; any tab beyond these was opened by a page
+open_url() { OPENED=$((OPENED+1)); adb shell am start -W -a android.intent.action.VIEW -d "$1" -n "$ACT" >/dev/null; }
 
 # ---------- 1. Environment: must be a real Android TV image ----------
 adb wait-for-device
@@ -39,6 +41,9 @@ adb shell svc power stayon true >/dev/null 2>&1 || true
 # ---------- 2. Install and launch ----------
 log "install $(sha256sum apk/BOWZR.apk | cut -c1-16)…"
 adb install -r -g apk/BOWZR.apk > "$OUT/install.txt" 2>&1 || { res "FAIL: install: $(tail -1 "$OUT/install.txt")"; exit 1; }
+adb shell pm list packages | grep -q "package:app.marquee.tv.debug" && PKG=app.marquee.tv.debug
+ACT="$PKG/app.marquee.tv.ui.MainActivity"
+DEBUG=0; [ "$PKG" = "app.marquee.tv.debug" ] && DEBUG=1 && res "debug build: DevTools recorder enabled (diagnosis only, not an acceptance result)"
 res "install: $(tail -1 "$OUT/install.txt") · $(adb shell dumpsys package $PKG | grep -m1 versionName | tr -d ' \r')"
 adb logcat -c
 (adb logcat -v time > "$OUT/logcat.txt" 2>&1 &)
@@ -46,29 +51,39 @@ adb shell am start -W -n "$ACT" > "$OUT/launch.txt" 2>&1
 res "launch: $(grep -E 'TotalTime|WaitTime' "$OUT/launch.txt" | tr -d '\r' | tr '\n' ' ')"
 sleep 6; shot 01-first-launch; texts 01-first-launch
 grep -q "Welcome" "$OUT/ui-01-first-launch.txt" && { key ok; log "welcome dismissed with OK"; }
-[ "$(top)" = "$ACT" ] && res "PASS launcher activity in front" || { res "FAIL: BOWZR not in front after launch ($(top))"; FAIL=1; }
+ours && res "PASS launcher activity in front" || { res "FAIL: BOWZR not in front after launch ($(top))"; FAIL=1; }
 
 # Shield downloads its lists ~3 s after start and compiles them; give it time once.
 log "waiting 75 s for Shield list download + compile"; sleep 75
 
 # ---------- 3. D-pad: Settings › BOWZR Shield › Record popup decisions ----------
 trace_on() {
+  # Quick menu from Home: D-pad check (finding in run 50650196431: focus did not reach Settings from Home).
   key menu; sleep 1
-  $UI goto "Settings" 30 | tee -a "$OUT/steps.log"; sleep 1.5
-  $UI goto "Shield" 30 | tee -a "$OUT/steps.log"; sleep 1.5
-  $UI goto "Record popup decisions" 60 | tee -a "$OUT/steps.log"; sleep 1
+  $UI goto "Settings" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; local rc=$?
+  [ $rc = 0 ] && res "PASS D-pad reaches Settings in the quick menu from Home" || res "FAIL D-pad could not reach Settings in the quick menu from Home (rc $rc, see focus.log)"
+  for i in 1 2 3 4; do key back; done; sleep 1
+  # Then the real path, from a page.
+  open_url "https://example.org/"; sleep 8
+  key menu; sleep 1
+  $UI goto "Settings" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1.5
+  $UI goto "Shield" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1.5
+  $UI goto "Record popup decisions" 60 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1
   texts 02-shield-settings; shot 02-shield-settings
   grep -q "Recording" "$OUT/ui-02-shield-settings.txt" && res "PASS diagnostics recording on (D-pad)" || { res "WARN: could not confirm 'Recording'"; }
   for i in 1 2 3 4; do key back; done; sleep 1
 }
-report() { # $1 = label. Pause media, D-pad to Save report, pull it.
+report() { # $1 = label, $2 = host the tab must still be on. Pause media, D-pad to Save report, pull it.
   key pause; sleep 1
   key menu; sleep 1
   $UI goto "Settings" 30 >> "$OUT/steps.log"; sleep 1.5
   $UI goto "Shield" 30 >> "$OUT/steps.log"; sleep 1.5
-  $UI goto "Save report to Downloads" 80 >> "$OUT/steps.log"; sleep 2
+  $UI goto "Save report to Downloads" 80 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 2
   local f; f=$(adb shell ls -t /sdcard/Download/ 2>/dev/null | tr -d '\r' | grep -m1 bowzr-diagnostics)
-  if [ -n "$f" ]; then adb pull "/sdcard/Download/$f" "$OUT/bowzr-report-$1.txt" >/dev/null; res "report $1: $(grep -m1 '^Tabs' "$OUT/bowzr-report-$1.txt")"
+  if [ -n "$f" ]; then adb pull "/sdcard/Download/$f" "$OUT/bowzr-report-$1.txt" >/dev/null; adb shell rm "/sdcard/Download/$f"
+    res "report $1: $(grep -m1 '^Tabs' "$OUT/bowzr-report-$1.txt") · $(grep -m1 '^Current site' "$OUT/bowzr-report-$1.txt")"
+    if [ -n "${2:-}" ]; then grep -m1 '^Current site' "$OUT/bowzr-report-$1.txt" | grep -q "Shield: ${2}:" && res "PASS $1: tab still on $2" || { res "FAIL $1: tab left $2 (redirect) — $(grep -m1 '^Current site' "$OUT/bowzr-report-$1.txt" | cut -c1-80)"; FAIL=1; }; fi
+    grep -m1 '^Tabs' "$OUT/bowzr-report-$1.txt" | grep -q "^Tabs: $OPENED open" && res "PASS $1: $OPENED tab(s), all opened by the test" || { res "FAIL $1: tab count is not $OPENED (a page opened a tab?)"; FAIL=1; }
   else res "WARN: no diagnostics report saved for $1"; fi
   for i in 1 2 3 4; do key back; done; sleep 1
 }
@@ -77,11 +92,12 @@ trace_on
 # ---------- 4. Hands-off watch: screenshots, foreground app, page state ----------
 watch() { # $1 = label, $2 = seconds
   local n=0 t0; t0=$(date +%s); local away=0
+  cdp_start "$1" "$2"
   adb shell screenrecord --time-limit 170 --bit-rate 2000000 "/sdcard/rec-$1.mp4" >/dev/null 2>&1 &
   while [ $(( $(date +%s) - t0 )) -lt "$2" ]; do
     sleep 20; n=$((n+1))
     local tp; tp=$(top)
-    if [ "$tp" != "$ACT" ] && [ "$tp" != "$PKG/.media.PlayerActivity" ]; then away=$((away+1)); log "$1 +$(( $(date +%s) - t0 ))s: FOREGROUND IS $tp"; shot "$1-away-$n"; fi
+    if ! ours; then away=$((away+1)); log "$1 +$(( $(date +%s) - t0 ))s: FOREGROUND IS $tp"; shot "$1-away-$n"; fi
     [ $((n % 3)) -eq 0 ] && shot "$1-$(printf %03d $(( $(date +%s) - t0 )))"
   done
   sleep 2; adb pull "/sdcard/rec-$1.mp4" "$OUT/rec-$1.mp4" >/dev/null 2>&1 || true
@@ -102,7 +118,7 @@ if [ "$SUITE" = "smoke" ] || [ "$SUITE" = "fixtures" ] || [ "$SUITE" = "full" ];
   open_url "$FIX"; sleep 12; shot fx-inline-start; texts fx-inline-start
   grep -q "Video played" "$OUT/ui-fx-inline-start.txt" && res "PASS video autoplayed on the fixture" || res "WARN: fixture video did not report playing yet"
   watch fx-inline "$SECS"; fixture_result fx-inline
-  report fx-inline
+  report fx-inline rageb0t.github.io
 fi
 
 if [ "$SUITE" = "fixtures" ] || [ "$SUITE" = "full" ]; then
@@ -113,17 +129,17 @@ if [ "$SUITE" = "fixtures" ] || [ "$SUITE" = "full" ]; then
   grep -q "fullscreen" "$OUT/ui-fx-fullscreen-end.txt" && res "PASS still fullscreen at the end" || res "WARN: not fullscreen at the end (or not readable)"
   fixture_result fx-fullscreen
   key back; sleep 2
-  report fx-fullscreen
+  report fx-fullscreen rageb0t.github.io
 
   log "fixture: BOWZR Player (native) via Video options"
   open_url "$FIX"; sleep 12
   key menu; sleep 1; $UI goto "Video options" 30 >> "$OUT/steps.log"; sleep 1.5; texts fx-videooptions
   $UI goto "Play in" 20 >> "$OUT/steps.log"; sleep 6; shot fx-player-start
-  [ "$(top)" = "$PKG/.media.PlayerActivity" ] && res "PASS BOWZR Player opened from Video options (D-pad)" || res "WARN: BOWZR Player not in front ($(top))"
+  top | grep -q PlayerActivity && res "PASS BOWZR Player opened from Video options (D-pad)" || res "WARN: BOWZR Player not in front ($(top))"
   watch fx-player $(( MIN * 60 / 2 ))
   key back; sleep 3; texts fx-player-after; shot fx-player-after
   grep -q "BOWZR popup torture test" "$OUT/ui-fx-player-after.txt" && res "PASS back from BOWZR Player to the same page" || { res "FAIL page changed while the BOWZR Player was in front"; FAIL=1; }
-  report fx-player
+  report fx-player rageb0t.github.io
 fi
 
 if [ "$SUITE" = "yomi" ] || [ "$SUITE" = "full" ]; then
@@ -135,7 +151,7 @@ if [ "$SUITE" = "yomi" ] || [ "$SUITE" = "full" ]; then
   open_url "$YOMI_EP"; sleep 20; shot yomi-ep-loaded; texts yomi-ep-loaded
   key ok; sleep 8; shot yomi-ep-after-ok
   watch yomi-ep "$SECS"
-  report yomi
+  report yomi yomi.to
 fi
 
 pkill -f "adb logcat" 2>/dev/null || true

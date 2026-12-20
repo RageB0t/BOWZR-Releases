@@ -91,6 +91,7 @@ def goto(text, limit=40):
                 direction = "right"
             else:
                 direction = "left"
+        print(f"  move {step}: focus='{label(f)[:40] if f else '-'}' target={'yes' if target else 'no'} → {direction}", file=sys.stderr)
         key(direction)
         last = target
     if last:
