@@ -96,11 +96,15 @@ report() { # $1 = label, $2 = host the tab must still be on. Pause media, D-pad 
 trace_on
 
 # ---------- 4. Hands-off watch: screenshots, foreground app, page state ----------
-watch() { # $1 = label, $2 = seconds
-  local n=0 t0; t0=$(date +%s); local away=0
+PRESS_EVERY="${PRESS_EVERY:-0}"   # seconds between OK presses on the player during yomi playback (0 = hands off)
+watch() { # $1 = label, $2 = seconds, $3 = press OK every N s (optional)
+  local n=0 t0; t0=$(date +%s); local away=0 every="${3:-0}" nextp; nextp=$(( t0 + ${3:-0} ))
   adb shell screenrecord --time-limit 170 --bit-rate 2000000 "/sdcard/rec-$1.mp4" >/dev/null 2>&1 &
   while [ $(( $(date +%s) - t0 )) -lt "$2" ]; do
     sleep 20; n=$((n+1))
+    if [ "$every" -gt 0 ] && [ "$(date +%s)" -ge "$nextp" ]; then
+      key ok; log "$1 +$(( $(date +%s) - t0 ))s: OK pressed on the player"; sleep 5; shot "$1-press-$n"; nextp=$(( $(date +%s) + every ))
+    fi
     local tp; tp=$(top)
     if ! ours; then away=$((away+1)); log "$1 +$(( $(date +%s) - t0 ))s: FOREGROUND IS $tp"; shot "$1-away-$n"; fi
     [ $((n % 3)) -eq 0 ] && shot "$1-$(printf %03d $(( $(date +%s) - t0 )))"
@@ -149,6 +153,16 @@ fi
 
 if [ "$SUITE" = "yomi" ] || [ "$SUITE" = "full" ]; then
   SECS=$(( MIN * 60 ))
+  if [ "$DEBUG" = 0 ] && [ "${SITE_MODE:-default}" = shield-off ]; then
+    # Release build: turn Shield off for yomi.to through the UI (Shield button › Shield on this site), as a user could.
+    open_url "$YOMI_HOME"; sleep 15
+    menu; $UI goto "Shield ·" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1.5
+    $UI goto "Shield on this site" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1
+    texts site-shield; shot site-shield
+    grep -A2 "Shield on this site" "$OUT/ui-site-shield.txt" | grep -q "^Off" || { $UI goto "Shield on this site" 5 >> "$OUT/steps.log"; sleep 1; texts site-shield; }
+    res "site setting via D-pad: Shield on this site = $(grep -A1 'Shield on this site' "$OUT/ui-site-shield.txt" | tail -1)"
+    for i in 1 2 3; do key back; done; sleep 1
+  fi
   if [ "$DEBUG" = 1 ] && [ "${SITE_MODE:-default}" != default ]; then
     adb shell am start -n "$ACT" --es ci_site yomi.to --es ci_mode "$SITE_MODE" >/dev/null; sleep 2
     res "debug: yomi.to site setting forced to '$SITE_MODE' (as a user could have set it)"
@@ -160,7 +174,7 @@ if [ "$SUITE" = "yomi" ] || [ "$SUITE" = "full" ]; then
   log "yomi.to: episode page, one OK press on the player (cursor starts mid-screen), then hands off $SECS s"
   open_url "$YOMI_EP"; sleep 20; shot yomi-ep-loaded; texts yomi-ep-loaded
   key ok; sleep 8; shot yomi-ep-after-ok
-  watch yomi-ep "$SECS"
+  watch yomi-ep "$SECS" "$PRESS_EVERY"
   report yomi yomi.to
 fi
 

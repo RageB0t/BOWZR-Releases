@@ -80,7 +80,8 @@ def goto(text, limit=40):
         target = find(ns, text)
         focused = [n for n in ns if n["focused"]]
         f = focused[-1] if focused else None
-        if target and f and inside(target["b"], f["b"]):
+        small = f is not None and (f["b"][2] - f["b"][0]) * (f["b"][3] - f["b"][1]) < 1920 * 1080 * 0.2  # not the page itself
+        if f and (text.lower() in label(f).lower() or (small and any(text.lower() in label(n).lower() and inside(n["b"], f["b"]) for n in ns))):
             key("ok")
             print(f"goto '{text}': OK after {step} moves")
             return 0

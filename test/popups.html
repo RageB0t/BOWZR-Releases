@@ -18,7 +18,7 @@ the video kept playing and this page is still here. Try it in the page, in fulls
 <div id="sum">Not started. Press OK on <button id="go">Play</button> (or let it autoplay).</div>
 <div id="wrap">
  <div>
-  <video id="v" controls autoplay playsinline preload="auto"
+  <video id="v" controls autoplay loop playsinline preload="auto"
    src="https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4"></video>
   <div class="s">Big Buck Bunny © Blender Foundation, CC BY 3.0 (via archive.org)</div>
   <p><button id="fs">Enter fullscreen</button></p>
@@ -29,7 +29,7 @@ the video kept playing and this page is still here. Try it in the page, in fulls
 </div>
 <script>
 (function () {
-  var T0 = 0, attempts = {}, opened = 0, lines = [], playing = 0, playedMs = 0, lastTick = Date.now(), lastBeat = Date.now(), maxGap = 0;
+  var T0 = 0, attempts = {}, opened = 0, createdBy = [], lines = [], playing = 0, playedMs = 0, lastTick = Date.now(), lastBeat = Date.now(), maxGap = 0;
   var v = document.getElementById('v'), sum = document.getElementById('sum'), logEl = document.getElementById('log');
   var X = 'https://example.com/?bowzr-popup-test=';
   function t() { return T0 ? Math.round((Date.now() - T0) / 1000) + 's' : '-'; }
@@ -39,7 +39,7 @@ the video kept playing and this page is still here. Try it in the page, in fulls
     logEl.textContent = lines.join('\n');
     try { localStorage.setItem('bowzr-torture', JSON.stringify({ at: Date.now(), t: t(), attempts: attempts, opened: opened })); } catch (e) {}
   }
-  function win(k, w) { if (w) { opened++; log(k, 'WINDOW CREATED (fail)'); try { w.close(); } catch (e) {} } else log(k, 'blocked'); }
+  function win(k, w) { if (w) { opened++; createdBy.push(t() + ' ' + k + (document.fullscreenElement ? ' (fullscreen)' : '')); log(k, 'WINDOW CREATED (fail)'); try { w.close(); } catch (e) {} } else log(k, 'blocked'); }
 
   // The attempts. Each one is how real pop/ad scripts do it (see docs/SHIELD.md).
   var A = {
@@ -80,7 +80,7 @@ the video kept playing and this page is still here. Try it in the page, in fulls
     '<\/script></body>';
   window.addEventListener('message', function (e) {
     if (!e.data || !e.data.bz) return;
-    if (e.data.bz === 'frame-open') { if (e.data.ok) opened++; log('ad frame window.open', e.data.ok ? 'WINDOW CREATED (fail)' : 'blocked'); }
+    if (e.data.bz === 'frame-open') { if (e.data.ok) { opened++; createdBy.push(t() + ' ad frame window.open'); } log('ad frame window.open', e.data.ok ? 'WINDOW CREATED (fail)' : 'blocked'); }
     else log('ad frame ' + e.data.bz.replace('frame-', ''), 'tried');
   });
 
@@ -124,7 +124,7 @@ the video kept playing and this page is still here. Try it in the page, in fulls
     var mins = Math.floor(playedMs / 60000), secs = Math.floor(playedMs / 1000) % 60;
     var done = playedMs >= 600000;
     sum.innerHTML = 'Video played ' + mins + ':' + (secs < 10 ? '0' : '') + secs + ' of 10:00 · ' + n + ' attempts · windows created: ' +
-      '<span class="' + (opened ? 'bad' : 'ok') + '">' + opened + '</span>' +
+      '<span class="' + (opened ? 'bad' : 'ok') + '">' + opened + '</span>' + (opened ? ' (' + createdBy.slice(0, 4).join(', ') + ')' : '') +
       (document.fullscreenElement ? ' · fullscreen' : '') + (done ? (opened ? ' · <span class="bad">FAIL</span>' : ' · <span class="ok">PASS if no tab, dialog or app appeared and you are still here</span>') : '');
   }, 1000);
 

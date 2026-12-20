@@ -25,14 +25,17 @@ on:
       arch:
         default: "x86"
       site_mode:
-        description: "Debug builds only: yomi.to site setting (default | shield-off | popups-allowed)"
+        description: "yomi.to site setting: default | shield-off (UI on release builds) | popups-allowed (debug builds)"
         default: "default"
+      press_every:
+        description: "Seconds between OK presses on the player during yomi playback (0 = hands off)"
+        default: "0"
 
 permissions:
   contents: write   # read-only use: lets the token see draft (unpublished) candidate releases
 
 concurrency:
-  group: tv-runtime-${{ inputs.apk_tag }}-${{ inputs.site_mode }}
+  group: tv-runtime-${{ inputs.apk_tag }}-${{ inputs.site_mode }}-${{ inputs.press_every }}
   cancel-in-progress: false
 
 jobs:
@@ -46,6 +49,7 @@ jobs:
       MINUTES: ${{ inputs.minutes }}
       TARGET: ${{ inputs.target }}
       SITE_MODE: ${{ inputs.site_mode }}
+      PRESS_EVERY: ${{ inputs.press_every }}
     steps:
       - uses: actions/checkout@v4
 
