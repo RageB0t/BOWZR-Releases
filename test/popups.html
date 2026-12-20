@@ -134,7 +134,7 @@ the video kept playing and this page is still here. Try it in the page, in fulls
     var mins = Math.floor(playedMs / 60000), secs = Math.floor(playedMs / 1000) % 60;
     var done = playedMs >= 600000;
     sum.innerHTML = 'Video played ' + mins + ':' + (secs < 10 ? '0' : '') + secs + ' of 10:00 · ' + n + ' attempts · windows created: ' +
-      '<span class="' + (opened ? 'bad' : 'ok') + '">' + opened + '</span>' + (opened ? ' (' + createdBy.slice(0, 4).join(', ') + ')' : '') (stubs ? ' · refused stubs: ' + stubs : '') +
+      '<span class="' + (opened ? 'bad' : 'ok') + '">' + opened + '</span>' + (opened ? ' (' + createdBy.slice(0, 4).join(', ') + ')' : '') + (stubs ? ' · refused stubs: ' + stubs : '') +
       (document.fullscreenElement ? ' · fullscreen' : '') + (done ? (opened ? ' · <span class="bad">FAIL</span>' : ' · <span class="ok">PASS if no tab, dialog or app appeared and you are still here</span>') : '');
   }, 1000);
 

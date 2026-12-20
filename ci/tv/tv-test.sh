@@ -117,7 +117,9 @@ watch() { # $1 = label, $2 = seconds, $3 = press OK every N s (optional)
 fixture_result() { # read the test page's own counters from the WebView accessibility tree
   local s; s=$(grep -m1 -E "Video played|Not started" "$OUT/ui-$1-end.txt" 2>/dev/null)
   res "page $1: ${s:-(page summary not readable)}"
-  echo "$s" | grep -q "windows created: 0" && res "PASS $1: page reports 0 windows created" || { echo "$s" | grep -q "windows created" && { res "FAIL $1: page created windows"; FAIL=1; }; }
+  if echo "$s" | grep -q "windows created: 0"; then res "PASS $1: page reports 0 windows created"
+  elif echo "$s" | grep -q "windows created"; then res "FAIL $1: page created windows"; FAIL=1
+  else res "FAIL $1: the page's own counters were not readable, so this mode is not verified"; FAIL=1; fi
   grep -q "BOWZR popup torture test" "$OUT/ui-$1-end.txt" && res "PASS $1: still on the test page (no redirect)" || { res "FAIL $1: test page not on screen at the end (redirected?)"; FAIL=1; }
 }
 
