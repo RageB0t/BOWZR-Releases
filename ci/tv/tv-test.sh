@@ -102,6 +102,7 @@ watch() { # $1 = label, $2 = seconds, $3 = press OK every N s (optional)
   adb shell screenrecord --time-limit 170 --bit-rate 2000000 "/sdcard/rec-$1.mp4" >/dev/null 2>&1 &
   while [ $(( $(date +%s) - t0 )) -lt "$2" ]; do
     sleep 20; n=$((n+1))
+    timeout 15 adb shell true >/dev/null 2>&1 || { res "INFRA FAIL: the emulator stopped responding during $1 (not a BOWZR result; re-run)"; echo "suite $SUITE: INFRA FAILURE" >> "$OUT/results.txt"; exit 3; }
     if [ "$every" -gt 0 ] && [ "$(date +%s)" -ge "$nextp" ]; then
       key ok; log "$1 +$(( $(date +%s) - t0 ))s: OK pressed on the player"; sleep 5; shot "$1-press-$n"; nextp=$(( $(date +%s) + every ))
     fi
