@@ -23,10 +23,10 @@ def key(name):
     time.sleep(0.45)
 
 
-def dump(tries=4):
+def dump(tries=2):
     """uiautomator needs an idle screen; a playing video can keep it busy, so retry."""
     for i in range(tries):
-        r = adb("shell", "uiautomator", "dump", "--compressed", "/sdcard/ui.xml", timeout=30)
+        r = adb("shell", "uiautomator", "dump", "--compressed", "/sdcard/ui.xml", timeout=20)
         if "dumped" in (r.stdout + r.stderr):
             x = adb("exec-out", "cat", "/sdcard/ui.xml").stdout
             try:
@@ -61,14 +61,22 @@ def inside(inner, outer):
 
 def find(ns, text):
     t = text.lower()
+    # Last match wins: overlays (quick menu, dialogs) are added after the screen behind them.
     exact = [n for n in ns if label(n).lower() == t]
-    return (exact or [n for n in ns if t in label(n).lower()] or [None])[0]
+    return (exact or [n for n in ns if t in label(n).lower()] or [None])[-1]
 
 
 def goto(text, limit=40):
     last = None
+    misses = 0
     for step in range(limit):
-        ns = nodes(dump())
+        root = dump()
+        if root is None:  # screen never idle (video playing): stop wasting minutes
+            misses += 1
+            if misses >= 3:
+                print(f"goto '{text}': screen never idle (playing video?), gave up after {step} moves")
+                return 3
+        ns = nodes(root)
         target = find(ns, text)
         focused = [n for n in ns if n["focused"]]
         f = focused[-1] if focused else None

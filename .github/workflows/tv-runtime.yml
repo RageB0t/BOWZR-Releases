@@ -24,12 +24,15 @@ on:
         default: "android-tv"
       arch:
         default: "x86"
+      site_mode:
+        description: "Debug builds only: yomi.to site setting (default | shield-off | popups-allowed)"
+        default: "default"
 
 permissions:
   contents: write   # read-only use: lets the token see draft (unpublished) candidate releases
 
 concurrency:
-  group: tv-runtime-${{ inputs.apk_tag }}
+  group: tv-runtime-${{ inputs.apk_tag }}-${{ inputs.site_mode }}
   cancel-in-progress: false
 
 jobs:
@@ -42,6 +45,7 @@ jobs:
       SUITE: ${{ inputs.suite }}
       MINUTES: ${{ inputs.minutes }}
       TARGET: ${{ inputs.target }}
+      SITE_MODE: ${{ inputs.site_mode }}
     steps:
       - uses: actions/checkout@v4
 

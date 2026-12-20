@@ -57,17 +57,25 @@ ours && res "PASS launcher activity in front" || { res "FAIL: BOWZR not in front
 log "waiting 75 s for Shield list download + compile"; sleep 75
 
 # ---------- 3. D-pad: Settings › BOWZR Shield › Record popup decisions ----------
+menu() { # open the quick menu (retry once if the page swallowed the key)
+  key menu; sleep 1.2
+  $UI has "Exit" || { key back; sleep 0.5; key menu; sleep 1.2; }
+}
+shield_settings() { # D-pad: quick menu › Settings › BOWZR Shield, then into the options pane
+  menu
+  $UI goto "Settings" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1.5
+  $UI goto "BOWZR Shield" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1.5
+  key right; sleep 0.8
+}
 trace_on() {
   # Quick menu from Home: D-pad check (finding in run 50650196431: focus did not reach Settings from Home).
-  key menu; sleep 1
+  menu
   $UI goto "Settings" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; local rc=$?
   [ $rc = 0 ] && res "PASS D-pad reaches Settings in the quick menu from Home" || res "FAIL D-pad could not reach Settings in the quick menu from Home (rc $rc, see focus.log)"
   for i in 1 2 3 4; do key back; done; sleep 1
   # Then the real path, from a page.
   open_url "https://example.org/"; sleep 8
-  key menu; sleep 1
-  $UI goto "Settings" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1.5
-  $UI goto "Shield" 30 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1.5
+  shield_settings
   $UI goto "Record popup decisions" 60 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 1
   texts 02-shield-settings; shot 02-shield-settings
   grep -q "Recording" "$OUT/ui-02-shield-settings.txt" && res "PASS diagnostics recording on (D-pad)" || { res "WARN: could not confirm 'Recording'"; }
@@ -75,9 +83,7 @@ trace_on() {
 }
 report() { # $1 = label, $2 = host the tab must still be on. Pause media, D-pad to Save report, pull it.
   key pause; sleep 1
-  key menu; sleep 1
-  $UI goto "Settings" 30 >> "$OUT/steps.log"; sleep 1.5
-  $UI goto "Shield" 30 >> "$OUT/steps.log"; sleep 1.5
+  shield_settings
   $UI goto "Save report to Downloads" 80 >> "$OUT/steps.log" 2>> "$OUT/focus.log"; sleep 2
   local f; f=$(adb shell ls -t /sdcard/Download/ 2>/dev/null | tr -d '\r' | grep -m1 bowzr-diagnostics)
   if [ -n "$f" ]; then adb pull "/sdcard/Download/$f" "$OUT/bowzr-report-$1.txt" >/dev/null; adb shell rm "/sdcard/Download/$f"
@@ -92,7 +98,6 @@ trace_on
 # ---------- 4. Hands-off watch: screenshots, foreground app, page state ----------
 watch() { # $1 = label, $2 = seconds
   local n=0 t0; t0=$(date +%s); local away=0
-  cdp_start "$1" "$2"
   adb shell screenrecord --time-limit 170 --bit-rate 2000000 "/sdcard/rec-$1.mp4" >/dev/null 2>&1 &
   while [ $(( $(date +%s) - t0 )) -lt "$2" ]; do
     sleep 20; n=$((n+1))
@@ -133,7 +138,7 @@ if [ "$SUITE" = "fixtures" ] || [ "$SUITE" = "full" ]; then
 
   log "fixture: BOWZR Player (native) via Video options"
   open_url "$FIX"; sleep 12
-  key menu; sleep 1; $UI goto "Video options" 30 >> "$OUT/steps.log"; sleep 1.5; texts fx-videooptions
+  menu; $UI goto "Video options" 30 >> "$OUT/steps.log"; sleep 1.5; texts fx-videooptions
   $UI goto "Play in" 20 >> "$OUT/steps.log"; sleep 6; shot fx-player-start
   top | grep -q PlayerActivity && res "PASS BOWZR Player opened from Video options (D-pad)" || res "WARN: BOWZR Player not in front ($(top))"
   watch fx-player $(( MIN * 60 / 2 ))
@@ -144,6 +149,11 @@ fi
 
 if [ "$SUITE" = "yomi" ] || [ "$SUITE" = "full" ]; then
   SECS=$(( MIN * 60 ))
+  if [ "$DEBUG" = 1 ] && [ "${SITE_MODE:-default}" != default ]; then
+    adb shell am start -n "$ACT" --es ci_site yomi.to --es ci_mode "$SITE_MODE" >/dev/null; sleep 2
+    res "debug: yomi.to site setting forced to '$SITE_MODE' (as a user could have set it)"
+  fi
+  cdp_start yomi $(( 120 + SECS + 150 ))   # DevTools recorder from before the first page load
   log "yomi.to: home page, hands off 120 s (the reported 'immediate' popup)"
   open_url "$YOMI_HOME"; sleep 15; shot yomi-home-start; texts yomi-home-start
   watch yomi-home 120

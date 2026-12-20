@@ -71,6 +71,15 @@ class WS:
                     return json.loads(msg)
 
 
+# Logs how the page tries to open windows, in every frame, before its own scripts run (the wrappers look native).
+PROBE = r"""(() => { const T = '[bz-probe]', H = location.host, ua = () => !!(navigator.userActivation && navigator.userActivation.isActive);
+ const nat = (f, n) => { try { f.toString = () => 'function ' + n + '() { [native code] }'; } catch (e) {} return f; };
+ const o = window.open; window.open = nat(function (u, n) { console.log(T, 'window.open', String(u).slice(0, 160), n || '', 'activation=' + ua(), H); return o.apply(this, arguments); }, 'open');
+ const s = HTMLFormElement.prototype.submit; HTMLFormElement.prototype.submit = nat(function () { console.log(T, 'form.submit', String(this.action).slice(0, 160), this.target, 'activation=' + ua(), H); return s.apply(this, arguments); }, 'submit');
+ const c = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = nat(function () { console.log(T, 'a.click', String(this.href).slice(0, 160), this.target, 'activation=' + ua(), H); return c.apply(this, arguments); }, 'click');
+ document.addEventListener('click', e => console.log(T, 'click', 'trusted=' + e.isTrusted, (e.target && e.target.tagName) || '', H), true);
+})()"""
+
 OVERLAYS = r"""(() => { const out = []; const vw = innerWidth, vh = innerHeight;
  for (const el of document.querySelectorAll('body *')) { if (out.length > 12) break;
   const cs = getComputedStyle(el); if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
@@ -110,6 +119,7 @@ def main():
                 ws = WS(t["webSocketDebuggerUrl"].replace("localhost", "127.0.0.1"))
                 for m in ("Page.enable", "Network.enable", "Runtime.enable"):
                     ws.send(m)
+                ws.send("Page.addScriptToEvaluateOnNewDocument", source=PROBE)
                 ws.s.settimeout(0.2)
                 conns[t["id"]] = ws; rec("attach", url=t.get("url", "")[:160])
             except Exception as e:
