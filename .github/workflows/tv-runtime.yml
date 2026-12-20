@@ -1,0 +1,109 @@
+name: TV runtime test
+# Boots a real Android TV emulator image on a GitHub-hosted runner, installs a BOWZR APK from a release of this
+# repository (checksum-verified) and drives it with remote-control key events. Results: the run's "tv-results" artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      apk_tag:
+        description: "Release tag with BOWZR.apk (v0.3.0-rc3, preview, or the draft ci-candidate)"
+        default: "preview"
+      sha256:
+        description: "Expected SHA-256 of BOWZR.apk (empty: use the release's SHA256SUMS)"
+        default: ""
+      suite:
+        description: "smoke | fixtures | yomi | full"
+        default: "smoke"
+      minutes:
+        description: "Hands-off playback minutes per page"
+        default: "10"
+      api:
+        description: "System image API level"
+        default: "34"
+      target:
+        description: "android-tv or google-tv (never a phone image)"
+        default: "android-tv"
+      arch:
+        default: "x86"
+
+permissions:
+  contents: write   # read-only use: lets the token see draft (unpublished) candidate releases
+
+concurrency:
+  group: tv-runtime
+  cancel-in-progress: false
+
+jobs:
+  tv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      APK_TAG: ${{ inputs.apk_tag }}
+      APK_SHA: ${{ inputs.sha256 }}
+      SUITE: ${{ inputs.suite }}
+      MINUTES: ${{ inputs.minutes }}
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse phone images
+        run: case "$TARGET" in android-tv|google-tv) ;; *) echo "target must be android-tv or google-tv"; exit 1;; esac
+
+      - name: Fetch and verify APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/tv/get-apk.sh "$APK_TAG" "$APK_SHA"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: AVD cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-tv-${{ inputs.api }}-${{ inputs.target }}-${{ inputs.arch }}-v1
+
+      - name: Create AVD snapshot (first run only)
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api }}
+          target: ${{ inputs.target }}
+          arch: ${{ inputs.arch }}
+          profile: tv_1080p
+          ram-size: 2048M
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "AVD snapshot created"
+
+      - name: Run BOWZR on the TV emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api }}
+          target: ${{ inputs.target }}
+          arch: ${{ inputs.arch }}
+          profile: tv_1080p
+          ram-size: 2048M
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash ci/tv/tv-test.sh "$SUITE" "$MINUTES"
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### BOWZR TV runtime test'; echo '```'; cat out/results.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-results
+          path: out/
+          retention-days: 14

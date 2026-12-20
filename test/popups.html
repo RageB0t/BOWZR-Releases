@@ -21,6 +21,7 @@ the video kept playing and this page is still here. Try it in the page, in fulls
   <video id="v" controls autoplay playsinline preload="auto"
    src="https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4"></video>
   <div class="s">Big Buck Bunny © Blender Foundation, CC BY 3.0 (via archive.org)</div>
+  <p><button id="fs">Enter fullscreen</button></p>
   <p class="s">Legitimate link check: pressing OK on <a href="https://example.org/?bowzr-legit-link=1" target="_blank">this normal new-tab link</a> must still open a tab.</p>
   <iframe id="ad" title="ad frame" sandbox="allow-scripts allow-popups allow-modals allow-top-navigation allow-forms"></iframe>
  </div>
@@ -109,6 +110,7 @@ the video kept playing and this page is still here. Try it in the page, in fulls
     setTimeout(function () { win('popup 8s after a click', window.open(X + 'late8', '_blank')); }, 8000);
   }, true);
   document.getElementById('go').addEventListener('click', function () { v.muted = false; v.play(); start(); });
+  document.getElementById('fs').addEventListener('click', function () { (v.requestFullscreen || v.webkitRequestFullscreen).call(v); });
   window.addEventListener('blur', function () { if (T0) log('page lost focus', document.hidden ? 'hidden (another screen?)' : 'blur'); });
 
   // Heartbeat: shows whether the page was paused (expected while the BOWZR Player is in front) and the summary.
@@ -123,7 +125,7 @@ the video kept playing and this page is still here. Try it in the page, in fulls
     var done = playedMs >= 600000;
     sum.innerHTML = 'Video played ' + mins + ':' + (secs < 10 ? '0' : '') + secs + ' of 10:00 · ' + n + ' attempts · windows created: ' +
       '<span class="' + (opened ? 'bad' : 'ok') + '">' + opened + '</span>' +
-      (done ? (opened ? ' · <span class="bad">FAIL</span>' : ' · <span class="ok">PASS if no tab, dialog or app appeared and you are still here</span>') : '');
+      (document.fullscreenElement ? ' · fullscreen' : '') + (done ? (opened ? ' · <span class="bad">FAIL</span>' : ' · <span class="ok">PASS if no tab, dialog or app appeared and you are still here</span>') : '');
   }, 1000);
 
   // If a redirect got through, the next visit says so.
